@@ -1,0 +1,58 @@
+name: Delete merged branch
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  delete-branch:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Delete the source branch only if its tip has not changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ref="refs/heads/$BRANCH"
+          git check-ref-format "$ref"
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          encoded=$(jq -rn --arg branch "$BRANCH" '$branch | @uri')
+          info="$RUNNER_TEMP/branch.json"
+          status=$(curl -sS -o "$info" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/branches/$encoded")
+          if [[ "$status" == 404 ]]; then
+            echo "Branch already absent."
+            exit 0
+          fi
+          [[ "$status" == 200 ]] || { echo "Branch lookup failed (HTTP $status)."; exit 1; }
+          eligible=$(jq --arg sha "$HEAD_SHA" '.protected == false and .commit.sha == $sha' "$info")
+          if [[ "$eligible" != true ]]; then
+            echo "Skipping protected or changed branch."
+            exit 0
+          fi
+
+          for filter in "base=$BRANCH" "head=$GITHUB_REPOSITORY_OWNER:$BRANCH"; do
+            count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+              -f state=open -f "$filter" -f per_page=1 --jq 'length')
+            if [[ "$count" != 0 ]]; then
+              echo "Keeping a branch used by another open PR."
+              exit 0
+            fi
+          done
+
+          # The lease also protects commits pushed between the lookup and deletion.
+          git init -q --bare "$RUNNER_TEMP/cleanup.git"
+          git -C "$RUNNER_TEMP/cleanup.git" -c credential.helper='!gh auth git-credential' \
+            push --force-with-lease="$ref:$HEAD_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" ":$ref"

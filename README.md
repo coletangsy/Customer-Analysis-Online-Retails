@@ -118,3 +118,7 @@ RFM is a method used for analyzing customer values, which is commonly used in ma
 - [Linkedin - Nicole Tang](https://www.linkedin.com/in/nicoletangsy/)
 - [Kaggle - nicoletangsy](https://www.kaggle.com/nicoletangsy)
 - [Matters - My study journal in Chinese](https://matters.news/@coletangsy)
+
+## Repository language
+
+Write all repository content in English. Check new and edited content against the [language rules](AGENTS.md#repository-language) before opening a pull request.

@@ -1,0 +1,28 @@
+name: Assign repository owner
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  assign:
+    if: >-
+      github.event.repository.owner.type == 'User' &&
+      (github.event_name == 'issues' || github.event.pull_request.head.repo.id == github.event.repository.id)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the owner and verify the assignment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/assignees" -f "assignees[]=$OWNER" |
+            jq -e --arg owner "$OWNER" 'any(.assignees[]; .login == $owner)'
